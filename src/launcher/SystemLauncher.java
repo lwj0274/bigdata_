@@ -3,18 +3,15 @@ package launcher;
 import server.AuthServiceImpl;
 import interface_.AuthService;
 
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.rmi.Naming;
 import java.rmi.registry.LocateRegistry;
-import java.rmi.registry.Registry;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class SystemLauncher {
     public static void main(String[] args) {
         ExecutorService executor = Executors.newFixedThreadPool(2);
+        Runtime.getRuntime().addShutdownHook(new Thread(executor::shutdownNow));
 
         try {
             // [1] RMI Registry 시작
@@ -30,7 +27,7 @@ public class SystemLauncher {
             executor.submit(() -> {
                 try {
                     Thread.sleep(1000); // 서버 준비 대기
-                    client.ClientMain.main(null); // 클라이언트 main 호출
+                    client.ClientMain.main(null);
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
