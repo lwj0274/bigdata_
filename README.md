@@ -17,6 +17,63 @@ Use this repository for local demonstrations with synthetic or consented test da
 | `fracs/` | Python matcher, Haar cascade, and optional webcam scripts |
 | `DB/employee_access_db.sql` | MySQL schema and sample employee records |
 
+## System architecture
+
+```mermaid
+flowchart TD
+    subgraph CLIENT["Client (Java)"]
+        CM["ClientMain\nWebcam capture · Swing UI"]
+        RC["RmiClient\nFile-based client"]
+        SL["SystemLauncher\nCombined startup"]
+    end
+
+    subgraph RMI["RMI · localhost:1099"]
+        IF["«interface» AuthService\nauthenticateFace(employeeId, imageBytes)"]
+    end
+
+    subgraph SERVER["Server · AuthServiceImpl"]
+        V["① Input validation\nID format · image size ≤ 5 MiB"]
+        SEM["② Semaphore\nmax 4 concurrent · 2s timeout"]
+        FIND["③ findEmployee()\nPreparedStatement"]
+        MATCH["④ matchFace()\ntemp file → subprocess"]
+        REC["⑤ recordAccess()\nPreparedStatement"]
+    end
+
+    subgraph PY["Python · auth_face.py"]
+        PIPE["Haar Cascade face detection\nGrayscale + HistEq vectorization\nCosine Similarity > 0.75"]
+        DS[("fracs/dataset/{emp_id}.jpg\nreference image")]
+    end
+
+    subgraph DB["MySQL · employee_access_db"]
+        EI[("employinfo\nemp_id · name · department")]
+        AL[("accesslog\nemp_id · result · timestamp")]
+    end
+
+    CM -- "byte[] JPEG + employee ID" --> IF
+    RC -- "byte[] JPEG + employee ID" --> IF
+    SL -. starts .-> CM
+
+    IF --> V --> SEM --> FIND
+    FIND -- "SELECT emp_id" --> EI
+    FIND --> MATCH
+    MATCH -- "python auth_face.py tmp_file emp_id" --> PIPE
+    DS -- "load reference" --> PIPE
+    PIPE -- "exit 0=match / exit 3=no match / exit 2=error" --> MATCH
+    MATCH --> REC
+    REC -- "INSERT success / fail" --> AL
+    REC -- "boolean" --> IF
+    IF -- "auth result" --> CM
+```
+
+**Authentication flow**
+
+1. Client captures a webcam frame (JPEG byte[]) and sends it with the employee ID over RMI
+2. Server validates the input format and size, then acquires a semaphore slot (max 4 concurrent)
+3. `employinfo` table is queried to confirm the employee exists
+4. A temporary image file is written and `auth_face.py` is launched as a subprocess
+5. The script detects the face region via Haar Cascade, vectorises it with Grayscale + histogram equalisation, and compares it to the stored reference using cosine similarity
+6. The result is written to `accesslog` and returned to the client as a boolean
+
 ## Local setup
 
 1. Install JDK 21, Eclipse, MySQL 8, Python, and the OpenCV Java bindings. Import the repository as an existing Eclipse project. Replace the machine-specific JAR entries in **Project Properties → Java Build Path** with local copies of MySQL Connector/J 9.3.0 and OpenCV 4.10.0. Configure the Swing client's VM arguments with `-Djava.library.path=<OpenCV native library directory>`. Use matching OpenCV Java and native builds for your OS and architecture.
