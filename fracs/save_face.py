@@ -3,10 +3,10 @@ import sys
 import cv2
 
 if __package__:
-    from . import face_store, identity
+    from . import face_store
     from .face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 else:
-    import face_store, identity
+    import face_store
     from face_common import ASSET_DIR, FACE_SIZE, detect_faces, is_valid_employee_id, load_face_detector
 
 
@@ -16,8 +16,7 @@ def save_reference(path, face):
     if not encoded:
         raise OSError("얼굴 이미지를 인코딩할 수 없습니다.")
 
-    identity.reference(cv2.imdecode(jpeg, cv2.IMREAD_COLOR))
-    face_store.store(path, jpeg.tobytes())
+    face_store.store(path, jpeg.tobytes(), interactive=True)
 
 
 def enroll(path):
@@ -48,11 +47,14 @@ def enroll(path):
             if key in (ord("q"), ord("Q"), 27):
                 return False
             if ready and key in (10, 13):
-                save_reference(path, frame[y:y + height, x:x + width])
-                return True
+                cropped = frame[y:y + height, x:x + width].copy()
+                break
     finally:
         camera.release()
         cv2.destroyAllWindows()
+    print("기존 등록 얼굴과 비교 중입니다. 검토 창이 뜨면 사번과 신분증을 확인하세요.")
+    save_reference(path, cropped)
+    return True
 
 
 def main():
@@ -70,10 +72,13 @@ def main():
             raise ValueError("기존 JPG를 먼저 암호화하세요.")
         if path.exists() or path.is_symlink():
             raise FileExistsError("이미 등록된 사번입니다. 관리자에게 문의하세요.")
+        with face_store.registry.session() as central:
+            if any(emp.lower() == path.stem.lower() for emp in central.rows):
+                raise FileExistsError("이미 중앙 등록된 사번입니다.")
         if enroll(path):
             print("암호화 저장 완료")
             return 0
-    except (OSError, ValueError, cv2.error) as error:
+    except (OSError, ValueError, RuntimeError, cv2.error) as error:
         print(f"얼굴 등록 오류: {error}", file=sys.stderr)
         return 1
     print("얼굴 등록을 취소했습니다.")
